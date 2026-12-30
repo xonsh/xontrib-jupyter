@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import contextlib
 import inspect as _inspect
-import sys
 import traceback as _tb
 from typing import Any
 
@@ -63,15 +62,6 @@ class XonshKernel(IPythonKernel):
         super().__init__(**kwargs)
         self._init_xonsh_session()
         self.completer = Completer()
-        # Route ``sys.displayhook`` to the shell's ZMQShellDisplayHook so
-        # top-level expressions (``2+2`` on its own line) go through
-        # IPython's ``DisplayFormatter`` and get rich MIME bundles
-        # (``text/html`` for DataFrames, ``image/png`` for matplotlib
-        # figures, ``text/markdown`` for ``IPython.display.Markdown``,
-        # etc.) instead of bare ``text/plain: repr(value)``.  IPython's
-        # ``run_cell`` does this swap per cell; since we bypass
-        # ``run_cell``, we set it once at startup.
-        sys.displayhook = self.shell.displayhook
         # Inject ``get_ipython`` into the xonsh namespace so cells can use
         # the standard IPython entry point (``get_ipython()``) without an
         # extra ``from IPython import get_ipython`` import.  IPython's
@@ -154,7 +144,10 @@ class XonshKernel(IPythonKernel):
         history = XSH.history
         try:
             try:
-                shell.default(code)
+                # We bypass IPython's run_cell, so install its displayhook
+                # for each cell and restore the previous hook on exit.
+                with self.shell.display_trap:
+                    shell.default(code)
             except KeyboardInterrupt as exc:
                 result.error_in_exec = exc
                 self._kill_orphaned_children()
